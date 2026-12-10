@@ -1,46 +1,39 @@
-const OLD_EXCLUSIVE_ROOM = "nosso-cantinho"; // sala antiga com PIN fixo no código (removida)
+const OLD_EXCLUSIVE_ROOM = "nosso-cantinho";
 
-// Prefixo dos IDs no servidor do PeerJS (evita colisão com outros apps)
 const PEER_PREFIX = "space777-";
-const HEARTBEAT_MS = 2000;            // ping a cada 2s
-const HEARTBEAT_TIMEOUT_MS = 8000;    // sem sinal por 8s = a pessoa caiu
-const PEER_PROBE_TIMEOUT_MS = 5000;   // tempo para uma vaga de ID responder
-const JOIN_VERIFY_TIMEOUT_MS = 20000; // tempo máximo para confirmar a senha antes de desistir
-const PROTOCOL_VERSION = 2;           // sobe quando a forma de as pessoas conversarem mudar
+const HEARTBEAT_MS = 2000;
+const HEARTBEAT_TIMEOUT_MS = 8000;
+const PEER_PROBE_TIMEOUT_MS = 5000;
+const JOIN_VERIFY_TIMEOUT_MS = 20000;
+const PROTOCOL_VERSION = 2;
 
-// Pessoas por sala (a sala exclusiva é sempre de 2). Como cada pessoa se liga a todas
-// as outras (não há servidor no meio), salas grandes pesam na internet de quem transmite.
 const MAX_ROOM_SIZE = 8;
-const SLOT_COUNT = 12;   // quantas "vagas" de ID são testadas (sobra para vagas de quem caiu)
+const SLOT_COUNT = 12;
 
-// Servidores para as pessoas se acharem. Se algum amigo não conseguir conectar (rede muito
-// fechada), adicione um servidor TURN aqui, por exemplo:
-// { urls: 'turn:SEU_SERVIDOR:3478', username: 'USUARIO', credential: 'SENHA' }
 const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 
-// Limite de upload (kbps) dividido entre os espectadores da sua tela
 const SCREEN_UPLOAD_BUDGET_KBPS = { '1080p60': 12000, '720p60': 8000, '1080p30': 8000 };
 
 let currentUser = JSON.parse(localStorage.getItem('app_logged_user')) || null;
 let currentRoomName = '';
 let currentRoomPin = '';
-let currentRoomExclusive = false; // sala exclusiva: só entra quem sabe nome + senha
+let currentRoomExclusive = false;
 let inRoom = false;
-let roomSession = 0;          // muda a cada entrada/saída: invalida tentativas antigas
-let roomEntered = false;      // já passou da tela de senha e está dentro da sala
-let joinOrigin = 'join';      // de onde veio o pedido: 'join' | 'create' | 'list'
-let joinTrusted = false;      // senha já conhecida/confirmada (sala sua ou já visitada)
-let joinBusy = false;         // verificando a senha
-let joinSawFull = false;      // alguém respondeu "sala cheia"
+let roomSession = 0;
+let roomEntered = false;
+let joinOrigin = 'join';
+let joinTrusted = false;
+let joinBusy = false;
+let joinSawFull = false;
 let joinTimeoutTimer = null;
 let roomEnteredAt = 0;
-let pinFailures = [];         // horários de senhas erradas recebidas (limite de tentativas)
+let pinFailures = [];
 let micWarned = false;
 let myPeerId = '';
 let mySlot = -1;
 let peer = null;
-let peers = new Map();        // ID da outra pessoa -> { conn, perfil, chamadas, cartão... }
-let probesPending = 0;        // vagas ainda sendo testadas
+let peers = new Map();
+let probesPending = 0;
 let isMicMuted = true;
 
 let reconnectTimer = null;
@@ -52,20 +45,18 @@ let micStream = null;
 let camStream = null;
 let screenStream = null;
 let screenQuality = '720p60';
-let activeScreenId = null;    // de quem é a transmissão exibida
+let activeScreenId = null;
+let expandedCamCard = null;
 let masterVoiceVolume = 1;
 
 const defaultAvatar = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='50' fill='%235865f2'/><circle cx='50' cy='38' r='18' fill='%23ffffff'/><path d='M22 80c0-15 12-25 28-25s28 10 28 25z' fill='%23ffffff'/></svg>";
 
 let myProfile = {
-  name: '',   // vem do nome de usuário (ou do nome de exibição salvo) quando você entra
+  name: '',
   avatar: defaultAvatar,
   status: '🟢 Disponível'
 };
 
-// ---------------------------------------------------------------------------
-// ELEMENTOS DA PÁGINA
-// ---------------------------------------------------------------------------
 const authScreen = document.getElementById('auth-screen');
 const lobbyScreen = document.getElementById('lobby-screen');
 const authUsername = document.getElementById('auth-username');
@@ -99,6 +90,8 @@ const statusBadge = document.getElementById('status-badge');
 const callTimerEl = document.getElementById('call-timer');
 const mainStream = document.getElementById('main-stream');
 const camsContainer = document.getElementById('cams-container');
+const boxLocal = document.getElementById('box-local');
+const btnExpandLocalCam = document.getElementById('btn-expand-local-cam');
 const containerScreenVolume = document.getElementById('container-screen-volume');
 const btnToggleMic = document.getElementById('btn-toggle-mic');
 const muteIndicatorLocal = document.getElementById('mute-indicator-local');
@@ -138,16 +131,13 @@ const micSelect = document.getElementById('mic-select');
 const camSelect = document.getElementById('camera-select');
 const speakerSelect = document.getElementById('speaker-select');
 
-// ---------------------------------------------------------------------------
-// UTILIDADES
-// ---------------------------------------------------------------------------
 let toastTimer = null;
 function showToast(msg) {
   const toast = document.getElementById('toast-notification');
   if (!toast) return;
   toast.innerText = msg;
   toast.classList.remove('hidden');
-  clearTimeout(toastTimer); // um aviso novo não some antes da hora por causa do anterior
+  clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.add('hidden'), 3500);
 }
 
@@ -160,7 +150,6 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
-// Mesmo nome usado no banco local e no ID do PeerJS
 function normalizeRoomName(name) {
   return String(name || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
 }
@@ -173,10 +162,6 @@ function setStatus(text, connected = false) {
   statusBadge.innerText = text;
   statusBadge.classList.toggle('connected', connected);
 }
-
-// ---------------------------------------------------------------------------
-// SALAS (banco local)
-// ---------------------------------------------------------------------------
 
 function getRoomsDatabase() {
   return JSON.parse(localStorage.getItem('app_rooms_db') || '{}');
@@ -201,10 +186,6 @@ function deleteRoomFromDb(name) {
   renderMyRooms();
 }
 
-// ---------------------------------------------------------------------------
-// MINHAS SALAS (lista lateral do lobby)
-// Mostra as salas que você criou + as que já visitou, para voltar com 1 clique
-// ---------------------------------------------------------------------------
 function recentsKey() {
   return `app_recent_rooms:${currentUser ? currentUser.username : ''}`;
 }
@@ -221,7 +202,6 @@ function rememberRoom(name, pin, exclusive = false) {
   localStorage.setItem(recentsKey(), JSON.stringify(list.slice(0, 20)));
 }
 
-// A sala é exclusiva? (vale o que está salvo neste computador)
 function lookupRoomExclusive(name) {
   const info = getRoomsDatabase()[name];
   if (info) return !!info.exclusive;
@@ -246,7 +226,7 @@ function getMyRooms() {
     const info = db[r.name];
     rooms.push({
       name: r.name,
-      pin: info ? info.pin : r.pin,   // se a sala é sua, vale o PIN atual
+      pin: info ? info.pin : r.pin,
       last: r.last,
       owned: !!info && info.owner === currentUser.username,
       exclusive: info ? !!info.exclusive : !!r.exclusive
@@ -323,9 +303,6 @@ myRoomsList.addEventListener('click', (e) => {
   else if (btn.dataset.action === 'remove-listed') removeListedRoom(btn.dataset.name);
 });
 
-// ---------------------------------------------------------------------------
-// ENTRAR COM NOME DE USUÁRIO
-// ---------------------------------------------------------------------------
 function updateSidebarUser() {
   const name = myProfile.name || (currentUser ? currentUser.username : '');
   sidebarUserName.innerText = name;
@@ -338,7 +315,6 @@ function updateAuthUI() {
     lobbyScreen.classList.remove('hidden');
     userWelcomeText.innerText = `@${currentUser.username}`;
 
-    // o nome de exibição é guardado por usuário; sem um salvo, vale o nome de usuário
     myProfile.name = localStorage.getItem(`profile_name:${currentUser.username}`) || currentUser.username;
     updateSidebarUser();
     updateProfileUI();
@@ -350,7 +326,6 @@ function updateAuthUI() {
   }
 }
 
-// Entrar só com nome de usuário (as contas ficam guardadas neste aparelho)
 function normalizeUsername(raw) {
   return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 24);
 }
@@ -373,7 +348,6 @@ btnLogout.addEventListener('click', () => {
   updateAuthUI();
 });
 
-// Nome de exibição: editado pelo botão "Editar" da lateral (abre o modal de perfil)
 function applyDisplayName(val) {
   if (!val) return;
   myProfile.name = val.slice(0, 40);
@@ -396,9 +370,6 @@ if (btnSaveProfile) {
   });
 }
 
-// ---------------------------------------------------------------------------
-// LOBBY: ABAS "ENTRAR" / "CRIAR SALA" (só um formulário por vez)
-// ---------------------------------------------------------------------------
 function setLobbyTab(tab) {
   const isJoin = tab === 'join';
   panelJoin.classList.toggle('hidden', !isJoin);
@@ -429,7 +400,6 @@ btnCreateRoom.addEventListener('click', () => {
     return showFormError('create', 'Já existe uma sala com esse nome. Escolha outro nome.', createRoomName);
   }
 
-  // Se a sala já é sua, "criar" só atualiza o PIN e entra: não precisa recriar sempre
   saveRoomToDb(room, pin, existing ? existing.owner : currentUser.username, createExclusive.checked);
   joinRoom(room, pin, 'create', createExclusive.checked);
 });
@@ -442,7 +412,6 @@ btnJoinRoom.addEventListener('click', () => {
   if (!room) return showFormError('join', 'Digite o nome da sala.', joinRoomName);
   if (!pin) return showFormError('join', 'Digite a senha da sala.', joinRoomPin);
 
-  // Sala conhecida neste computador: confere aqui mesmo, sem tentar conectar
   const roomData = getRoomsDatabase()[room];
   if (roomData && String(roomData.pin).trim() !== pin) {
     return showFormError('join', '❌ Senha incorreta. Confira com quem criou a sala.', joinRoomPin);
@@ -457,15 +426,6 @@ btnJoinRoom.addEventListener('click', () => {
 createRoomPin.addEventListener('keydown', (e) => { if (e.key === 'Enter') btnCreateRoom.click(); });
 joinRoomPin.addEventListener('keydown', (e) => { if (e.key === 'Enter') btnJoinRoom.click(); });
 
-// ===========================================================================
-// SALAS COM VÁRIAS PESSOAS
-//
-// Não existe anfitrião. Cada pessoa ocupa uma "vaga" (um ID fixo por sala:
-// ...-s0, ...-s1, ...). Quem entra pega a primeira vaga livre e liga para todas
-// as outras vagas; quem responde é quem já está na sala. Cada par de pessoas
-// tem a sua própria conexão (dados, voz, câmera e tela), então ninguém precisa
-// "assumir" a sala: qualquer um pode sair e voltar a qualquer momento.
-// ===========================================================================
 function slotPeerId(k) {
   return `${PEER_PREFIX}${currentRoomName}-s${k}`;
 }
@@ -502,16 +462,16 @@ function makePeerEntry(id, conn, initiatedByMe) {
     verified: false,
     probing: false,
     probeTimer: null,
-    shadow: null,      // ligação recebida de reserva enquanto a minha (ainda sem resposta) não abre
+    shadow: null,
     lastSeen: Date.now(),
     profile: { name: 'Convidado', avatar: defaultAvatar, status: 'Conectado' },
     voiceCall: null,
-    screenOut: null,   // minha tela enviada para essa pessoa
-    camOut: null,      // minha câmera enviada para essa pessoa
-    screenIn: null,    // tela que essa pessoa transmite
+    screenOut: null,
+    camOut: null,
+    screenIn: null,
     screenStream: null,
     screenStartedAt: 0,
-    camIn: null,       // câmera dessa pessoa
+    camIn: null,
     camStream: null,
     audioEl: null,
     card: null
@@ -536,9 +496,6 @@ function sanitizeProfile(p) {
   return { name: name || 'Convidado', avatar, status, mirror: p.mirror === true };
 }
 
-// ---------------------------------------------------------------------------
-// ENTRAR NA REDE DA SALA: pegar uma vaga e procurar quem já está lá
-// ---------------------------------------------------------------------------
 function connectToRoom(session) {
   if (session !== roomSession || !inRoom) return;
   clearTimeout(reconnectTimer);
@@ -570,14 +527,14 @@ function claimSlot(session, k) {
     p.on('connection', conn => handleIncomingConnection(conn, session));
     p.on('call', call => handleIncomingCall(call));
     probeRoom(session, p);
-    if (joinTrusted && !roomEntered) enterRoomUI(session); // senha já conhecida: não precisa esperar as outras vagas
+    if (joinTrusted && !roomEntered) enterRoomUI(session);
   });
 
   p.on('error', err => {
     if (!isCurrentPeer(p, session)) return;
     if (!opened && err.type === 'unavailable-id') {
       destroyPeer();
-      claimSlot(session, k + 1); // vaga ocupada: tenta a próxima
+      claimSlot(session, k + 1);
       return;
     }
     handlePeerError(err, session);
@@ -589,7 +546,6 @@ function claimSlot(session, k) {
   });
 }
 
-// Liga para todas as outras vagas; só as que estão ocupadas respondem
 function probeRoom(session, p) {
   probesPending = 0;
   for (let j = 0; j < SLOT_COUNT; j++) {
@@ -605,20 +561,18 @@ function probeRoom(session, p) {
   }
 }
 
-// Uma vaga respondeu "ninguém aqui" (ou não respondeu a tempo)
 function finishProbe(session, id) {
   if (session !== roomSession || !inRoom) return;
   const entry = peers.get(id);
   if (!entry || !entry.probing) return;
-  if (entry.conn && entry.conn.open) return; // respondeu: o resto é com a confirmação da senha
-  removePeerEntry(id, { silent: true }); // também chama maybeResolveJoin
+  if (entry.conn && entry.conn.open) return;
+  removePeerEntry(id, { silent: true });
 }
 
-// Quando todas as vagas foram testadas e ninguém confirmou a senha: a sala está vazia
 function maybeResolveJoin(session) {
   if (session !== roomSession || !inRoom || roomEntered) return;
   if (probesPending > 0) return;
-  const waiting = Array.from(peers.values()).some(e => !e.verified); // alguém ainda confirmando a senha
+  const waiting = Array.from(peers.values()).some(e => !e.verified);
   if (waiting) return;
   if (joinTrusted) enterRoomUI(session);
   else failJoin('Ninguém está nessa sala agora. Peça para o dono entrar primeiro ou crie uma sala em "Criar sala".');
@@ -635,7 +589,6 @@ function scheduleReconnect(session, delay = 3000) {
 
 function handlePeerError(err, session) {
   if (err.type === 'peer-unavailable') {
-    // "Could not connect to peer <id>": a vaga está vazia
     const m = /peer\s+(\S+)/.exec(err.message || '');
     if (m) {
       const e = peers.get(m[1]);
@@ -646,14 +599,12 @@ function handlePeerError(err, session) {
   console.warn('Erro do PeerJS:', err.type, err);
   const signalingErrors = ['network', 'server-error', 'socket-error', 'socket-closed'];
   if (!signalingErrors.includes(err.type)) return;
-  // Se já há gente conectada, as chamadas seguem funcionando sem o servidor
   if (verifiedPeers().length > 0) return;
   scheduleReconnect(session, 3000);
 }
 
 function handlePeerDisconnected(p, session) {
   if (!isCurrentPeer(p, session)) return;
-  // Perdeu o servidor de sinalização (não as chamadas): tenta religar mantendo o ID
   setTimeout(() => {
     if (isCurrentPeer(p, session) && p.disconnected && !p.destroyed) {
       try { p.reconnect(); } catch (e) {}
@@ -661,29 +612,24 @@ function handlePeerDisconnected(p, session) {
   }, 1500);
 }
 
-// ---------------------------------------------------------------------------
-// CONEXÃO DE DADOS COM CADA PESSOA (senha, perfil, chat, batimento)
-// ---------------------------------------------------------------------------
 function handleIncomingConnection(conn, session) {
   if (session !== roomSession || !inRoom) { safeClose(conn); return; }
   const id = conn.peer;
+  if (id === myPeerId) { safeClose(conn); return; }
   const existing = peers.get(id);
 
   if (existing) {
     if (existing.verified) {
-      // a pessoa voltou antes de eu perceber que ela tinha caído
-      removePeerEntry(id, { silent: true, noResolve: true });
+      removePeerEntry(id, { silent: true, noResolve: true, noShadow: true });
     } else if (existing.initiatedByMe) {
-      // as duas pessoas ligaram uma para a outra ao mesmo tempo: vale a conexão iniciada pelo menor ID
       if (id < myPeerId) {
         removePeerEntry(id, { silent: true, noResolve: true, noShadow: true });
       } else {
-        // a minha ligação vence, mas pode estar sem resposta: guarda a dela de reserva
         keepAsShadow(existing, conn);
         return;
       }
     } else {
-      removePeerEntry(id, { silent: true, noResolve: true });
+      removePeerEntry(id, { silent: true, noResolve: true, noShadow: true });
     }
   }
 
@@ -700,7 +646,6 @@ function keepAsShadow(entry, conn) {
   conn.on('close', () => { if (entry.shadow === shadow) entry.shadow = null; });
 }
 
-// A minha ligação não deu em nada: passa a valer a que a outra pessoa tinha feito
 function adoptShadow(shadow, session) {
   const conn = shadow.conn;
   if (!inRoom || session !== roomSession || peers.has(conn.peer)) { safeClose(conn); return; }
@@ -724,7 +669,7 @@ function attachConn(entry, conn, session) {
       clearTimeout(entry.probeTimer);
       probesPending = Math.max(0, probesPending - 1);
     }
-    if (entry.shadow) { safeClose(entry.shadow.conn); entry.shadow = null; } // a minha abriu: a reserva não precisa
+    if (entry.shadow) { safeClose(entry.shadow.conn); entry.shadow = null; }
     if (entry.initiatedByMe) {
       sendTo(entry, { type: 'HELLO', proto: PROTOCOL_VERSION, pin: currentRoomPin, entered: roomEntered, age: myRoomAge(), exclusive: currentRoomExclusive, profile: myProfile });
     }
@@ -756,18 +701,18 @@ function handlePeerMessage(entry, data, session) {
       removePeerEntry(entry.id);
       break;
 
-    case 'HELLO': // quem recebeu a ligação confere a senha
+    case 'HELLO':
       if (!entry.initiatedByMe && !entry.verified) onHello(entry, data, session);
       break;
 
-    case 'PIN_OK': // quem ligou recebe a confirmação
+    case 'PIN_OK':
       if (entry.initiatedByMe && !entry.verified) onPinOk(entry, data, session);
       break;
 
-    case 'PIN_REJECTED': // senha errada: volta para o formulário e mostra o erro lá
+    case 'PIN_REJECTED':
       if (!entry.initiatedByMe) { removePeerEntry(entry.id, { silent: true }); break; }
       if (!roomEntered || (canBounceFromRoom() && isOlderThanMe(data.age))) failJoin(wrongPinMessage());
-      else removePeerEntry(entry.id, { silent: true }); // quem recusou chegou depois de mim: eu é que sou a sala
+      else removePeerEntry(entry.id, { silent: true });
       break;
 
     case 'VERSION_MISMATCH':
@@ -789,13 +734,14 @@ function handlePeerMessage(entry, data, session) {
       }
       break;
 
-    case 'NOT_READY': // a outra pessoa também está chegando agora e ainda não sabe a senha
+    case 'NOT_READY':
       removePeerEntry(entry.id, { silent: true });
       break;
 
     case 'PROFILE_UPDATE':
       if (!entry.verified) break;
       entry.profile = sanitizeProfile(data.profile);
+      deduplicatePeersByName(entry);
       updatePeerCard(entry);
       updateRoomStatus();
       refreshMainView();
@@ -806,7 +752,7 @@ function handlePeerMessage(entry, data, session) {
       appendChatMessage(String(data.author || entry.profile.name).slice(0, 40), String(data.text || '').slice(0, 2000), true);
       break;
 
-    case 'ROULETTE': // sorteio feito por outra pessoa
+    case 'ROULETTE':
       if (!entry.verified || !currentRoomExclusive) break;
       if (Array.isArray(data.options) && typeof data.pick === 'string') {
         rouletteInput.value = data.options.slice(0, 50).map(o => String(o).slice(0, 80)).join('\n');
@@ -817,31 +763,40 @@ function handlePeerMessage(entry, data, session) {
   }
 }
 
+function deduplicatePeersByName(keepEntry) {
+  const targetName = (keepEntry.profile.name || '').trim().toLowerCase();
+  if (!targetName || targetName === 'convidado') return;
+  Array.from(peers.values()).forEach(other => {
+    if (other.id !== keepEntry.id && other.verified) {
+      const otherName = (other.profile.name || '').trim().toLowerCase();
+      if (otherName === targetName) {
+        removePeerEntry(other.id, { silent: true, noResolve: true, noShadow: true });
+      }
+    }
+  });
+}
+
 function onHello(entry, data, session) {
   const drop = () => { if (peers.get(entry.id) === entry) removePeerEntry(entry.id, { silent: true }); };
   const reject = (type) => { sendTo(entry, { type, age: myRoomAge() }); setTimeout(drop, 300); };
 
   if (data.proto !== PROTOCOL_VERSION) {
     reject('VERSION_MISMATCH');
-    // quem está chegando (ou chegou depois) é quem avisa que a versão é diferente
     if (!roomEntered || (canBounceFromRoom() && isOlderThanMe(data.age))) failJoin(VERSION_MESSAGE);
     return;
   }
 
-  // Contra tentativas de adivinhar a senha: 6 erros em 1 minuto bloqueiam novas tentativas por 1 minuto
   const now = Date.now();
   pinFailures = pinFailures.filter(ts => now - ts < 60000);
   if (pinFailures.length >= 6) return reject('PIN_REJECTED');
   if (String(data.pin).trim() !== currentRoomPin) {
     pinFailures.push(now);
     reject('PIN_REJECTED');
-    // quem já estava na sala antes de mim tem outra senha: a minha (salva) deve estar velha
     if (data.entered === true && canBounceFromRoom() && isOlderThanMe(data.age)) failJoin(wrongPinMessage());
     return;
   }
 
   if (!roomEntered) {
-    // Se quem ligou já está dentro da sala e a senha confere, a senha que eu digitei está certa
     if (!joinTrusted && data.entered !== true) return reject('NOT_READY');
     if (!joinTrusted) currentRoomExclusive = !!data.exclusive;
     enterRoomUI(session);
@@ -850,18 +805,22 @@ function onHello(entry, data, session) {
   if (verifiedPeers().length + 1 >= roomCapacity()) return reject('ROOM_FULL');
 
   entry.profile = sanitizeProfile(data.profile);
-  markVerified(entry, { announce: true });
+  const hadSameUser = verifiedPeers().some(other =>
+    other.id !== entry.id &&
+    (other.profile.name || '').trim().toLowerCase() === (entry.profile.name || '').trim().toLowerCase()
+  );
+  markVerified(entry, { announce: !hadSameUser });
   sendTo(entry, { type: 'PIN_OK', exclusive: currentRoomExclusive, profile: myProfile });
-  if (screenStream) sendScreenCall(entry); // quem entrou depois já recebe a transmissão
+  if (screenStream) sendScreenCall(entry);
   if (camStream) sendCamCall(entry);
 }
 
 function onPinOk(entry, data, session) {
-  if (!roomEntered) currentRoomExclusive = !!data.exclusive; // quem já estava na sala diz se ela é exclusiva
+  if (!roomEntered) currentRoomExclusive = !!data.exclusive;
   entry.profile = sanitizeProfile(data.profile);
 
   (async () => {
-    await enterRoomUI(session); // primeira confirmação: entra de verdade
+    await enterRoomUI(session);
     if (session !== roomSession || peers.get(entry.id) !== entry) return;
     markVerified(entry, { announce: false });
     startVoiceCall(entry);
@@ -873,12 +832,13 @@ function onPinOk(entry, data, session) {
 function markVerified(entry, { announce }) {
   entry.verified = true;
   entry.lastSeen = Date.now();
+  deduplicatePeersByName(entry);
   addPeerCard(entry);
   updateRoomStatus();
-  if (announce) playAlertSound('join'); // só quem já estava na sala ouve
+  refreshMainView();
+  if (announce) playAlertSound('join');
 }
 
-// Tira uma pessoa da lista (saiu, caiu ou a vaga estava vazia)
 function removePeerEntry(id, { silent = false, noResolve = false, noShadow = false } = {}) {
   const entry = peers.get(id);
   if (!entry) return;
@@ -920,7 +880,6 @@ function clearAllPeers() {
   Array.from(peers.keys()).forEach(id => removePeerEntry(id, { silent: true, noResolve: true, noShadow: true }));
 }
 
-// Batimento: detecta quem caiu sem avisar (queda de internet, app fechado)
 function heartbeatTick() {
   if (!inRoom) return;
   const now = Date.now();
@@ -933,9 +892,6 @@ function heartbeatTick() {
   });
 }
 
-// ---------------------------------------------------------------------------
-// VOZ, CÂMERA E TELA DE CADA PESSOA
-// ---------------------------------------------------------------------------
 function startVoiceCall(entry) {
   if (!peer) return;
   if (entry.voiceCall) safeClose(entry.voiceCall);
@@ -975,7 +931,6 @@ function handleIncomingCall(call) {
   const entry = peers.get(call.peer);
   const type = call.metadata && call.metadata.type;
 
-  // Só atende quem já provou a senha, ou quem eu mesmo liguei e está confirmando
   const trusted = !!entry && (entry.verified || entry.initiatedByMe);
   if (!trusted) { safeClose(call); return; }
 
@@ -983,13 +938,13 @@ function handleIncomingCall(call) {
     if (entry.screenIn) safeClose(entry.screenIn);
     entry.screenIn = call;
     call.answer();
-    let announced = false; // o PeerJS pode avisar mais de uma vez; o som toca uma só
+    let announced = false;
     call.on('stream', stream => {
       entry.screenStream = stream;
       if (!announced) {
         announced = true;
         entry.screenStartedAt = Date.now();
-        activeScreenId = entry.id; // a transmissão mais recente passa a ser a exibida
+        activeScreenId = entry.id;
         playAlertSound('screen');
       }
       refreshMainView();
@@ -1005,12 +960,17 @@ function handleIncomingCall(call) {
     if (entry.camIn) safeClose(entry.camIn);
     entry.camIn = call;
     call.answer();
-    call.on('stream', stream => { entry.camStream = stream; showPeerCam(entry); });
+    call.on('stream', stream => {
+      entry.camStream = stream;
+      showPeerCam(entry);
+      refreshMainView();
+    });
     call.on('close', () => {
       if (entry.camIn === call) {
         entry.camIn = null;
         entry.camStream = null;
         showPeerCam(entry);
+        refreshMainView();
       }
     });
   } else {
@@ -1042,7 +1002,6 @@ function sendCamToAll() {
   verifiedPeers().forEach(sendCamCall);
 }
 
-// Divide o limite de upload entre os espectadores da sua tela
 function applyScreenBitrates() {
   if (!screenStream) return;
   const outs = verifiedPeers().filter(e => e.screenOut);
@@ -1069,9 +1028,34 @@ function scheduleScreenBitrateUpdate() {
   setTimeout(applyScreenBitrates, 5000);
 }
 
-// ---------------------------------------------------------------------------
-// TELA: um cartão por pessoa, status e qual transmissão está sendo exibida
-// ---------------------------------------------------------------------------
+function toggleExpandCam(cardEl) {
+  if (!cardEl) return;
+  if (expandedCamCard === cardEl) {
+    expandedCamCard = null;
+  } else {
+    expandedCamCard = cardEl;
+  }
+  syncExpandedCamUI();
+}
+
+function syncExpandedCamUI() {
+  if (expandedCamCard && !document.body.contains(expandedCamCard)) {
+    expandedCamCard = null;
+  }
+  const hasExpanded = !!expandedCamCard;
+  camsContainer.classList.toggle('has-expanded', hasExpanded);
+
+  document.querySelectorAll('.cam-box.streamer-card').forEach(card => {
+    const isThis = card === expandedCamCard;
+    card.classList.toggle('cam-expanded', isThis);
+    const btn = card.querySelector('.btn-expand-cam');
+    if (btn) {
+      btn.textContent = isThis ? '✕' : '⛶';
+      btn.title = isThis ? 'Reduzir câmera' : 'Expandir câmera';
+    }
+  });
+}
+
 function addPeerCard(entry) {
   if (entry.card) return;
   const root = document.createElement('div');
@@ -1083,9 +1067,19 @@ function addPeerCard(entry) {
       <span class="avatar-status"></span>
     </div>
     <video autoplay playsinline class="hidden"></video>
+    <button class="btn-expand-cam hidden" title="Expandir câmera">⛶</button>
     <span class="cam-label"><span class="name-tag"></span></span>
   `;
   camsContainer.appendChild(root);
+  const expandBtn = root.querySelector('.btn-expand-cam');
+  const videoEl = root.querySelector('video');
+  expandBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleExpandCam(root);
+  });
+  videoEl.addEventListener('dblclick', () => {
+    if (entry.camStream) toggleExpandCam(root);
+  });
   entry.card = {
     root,
     avatarBox: root.querySelector('.avatar-placeholder'),
@@ -1093,7 +1087,8 @@ function addPeerCard(entry) {
     name: root.querySelector('.avatar-name'),
     status: root.querySelector('.avatar-status'),
     tag: root.querySelector('.name-tag'),
-    video: root.querySelector('video')
+    video: videoEl,
+    expandBtn
   };
   ensureAudioEl(entry);
   updatePeerCard(entry);
@@ -1106,7 +1101,7 @@ function updatePeerCard(entry) {
   entry.card.name.textContent = entry.profile.name;
   entry.card.status.textContent = entry.profile.status || '';
   entry.card.tag.textContent = entry.profile.name;
-  entry.card.video.classList.toggle('mirrored', !!entry.profile.mirror); // a pessoa escolheu aparecer espelhada
+  entry.card.video.classList.toggle('mirrored', !!entry.profile.mirror);
 }
 
 function showPeerCam(entry) {
@@ -1115,10 +1110,19 @@ function showPeerCam(entry) {
   entry.card.video.srcObject = on ? entry.camStream : null;
   entry.card.video.classList.toggle('hidden', !on);
   entry.card.avatarBox.classList.toggle('hidden', on);
+  if (entry.card.expandBtn) entry.card.expandBtn.classList.toggle('hidden', !on);
+  if (!on && expandedCamCard === entry.card.root) {
+    expandedCamCard = null;
+    syncExpandedCamUI();
+  }
 }
 
 function removePeerCard(entry) {
   if (entry.card) {
+    if (expandedCamCard === entry.card.root) {
+      expandedCamCard = null;
+      syncExpandedCamUI();
+    }
     try { entry.card.video.srcObject = null; } catch (e) {}
     entry.card.root.remove();
     entry.card = null;
@@ -1130,8 +1134,8 @@ function removePeerCard(entry) {
   layoutCards();
 }
 
-// Cartões menores quando há mais gente na sala
 function layoutCards() {
+  if (camsContainer.classList.contains('pip-mode')) return;
   const visible = camsContainer.querySelectorAll('.cam-box:not(.hidden)').length;
   let w = 520, h = 320;
   if (visible >= 7) { w = 280; h = 175; }
@@ -1144,7 +1148,9 @@ function layoutCards() {
 
 function updateRoomStatus() {
   const others = verifiedPeers();
-  waitingCard.classList.toggle('hidden', others.length > 0);
+  if (!camsContainer.classList.contains('pip-mode')) {
+    waitingCard.classList.toggle('hidden', others.length > 0);
+  }
 
   if (others.length === 0) {
     setStatus('Aguardando...');
@@ -1157,7 +1163,6 @@ function updateRoomStatus() {
   layoutCards();
 }
 
-// Decide o que aparece no palco: a sua própria tela, a transmissão de alguém ou as câmeras
 function refreshMainView() {
   const incoming = Array.from(peers.values())
     .filter(e => e.screenStream)
@@ -1169,33 +1174,64 @@ function refreshMainView() {
 
   let showing = null;
   if (screenStream) {
-    mainStream.srcObject = screenStream;   // prévia da sua própria transmissão
+    mainStream.srcObject = screenStream;
     mainStream.muted = true;
     remoteScreenAudio.srcObject = null;
     showing = 'mine';
   } else if (activeScreenId) {
     const e = peers.get(activeScreenId);
     mainStream.srcObject = e.screenStream;
-    mainStream.muted = true;               // o som sai pelo elemento de áudio abaixo (volume próprio)
+    mainStream.muted = true;
     remoteScreenAudio.srcObject = e.screenStream;
     tryPlay(remoteScreenAudio);
     showing = 'remote';
   }
 
+  const others = verifiedPeers();
+
   if (showing) {
     mainStream.classList.remove('hidden');
-    camsContainer.classList.add('hidden');
+
+    const localHasCam = !!camStream;
+    const remoteCams = others.filter(e => !!e.camStream);
+    const hasAnyCam = localHasCam || remoteCams.length > 0;
+
+    if (hasAnyCam) {
+      camsContainer.classList.remove('hidden');
+      camsContainer.classList.add('pip-mode');
+      boxLocal.classList.toggle('hidden', !localHasCam);
+      waitingCard.classList.add('hidden');
+      others.forEach(e => {
+        if (e.card && e.card.root) {
+          e.card.root.classList.toggle('hidden', !e.camStream);
+        }
+      });
+    } else {
+      camsContainer.classList.add('hidden');
+      camsContainer.classList.remove('pip-mode');
+    }
   } else {
     mainStream.srcObject = null;
     mainStream.classList.add('hidden');
-    camsContainer.classList.remove('hidden');
     remoteScreenAudio.srcObject = null;
+
+    camsContainer.classList.remove('hidden');
+    camsContainer.classList.remove('pip-mode');
+    boxLocal.classList.remove('hidden');
+    waitingCard.classList.toggle('hidden', others.length > 0);
+    others.forEach(e => {
+      if (e.card && e.card.root) {
+        e.card.root.classList.remove('hidden');
+      }
+    });
+    layoutCards();
   }
+
+  syncExpandedCamUI();
   containerScreenVolume.classList.toggle('hidden', showing !== 'remote');
   renderScreenSwitcher(incoming);
 }
 
-// Com mais de uma transmissão ao mesmo tempo, aparecem botões para escolher qual assistir
 function renderScreenSwitcher(incoming) {
   const show = !screenStream && incoming.length > 1;
   screenSwitcher.classList.toggle('hidden', !show);
@@ -1212,9 +1248,6 @@ screenSwitcher.addEventListener('click', (ev) => {
   refreshMainView();
 });
 
-// ---------------------------------------------------------------------------
-// SAIR DA SALA
-// ---------------------------------------------------------------------------
 function leaveRoom({ silent = false } = {}) {
   if (inRoom && roomEntered) broadcast({ type: 'BYE' });
 
@@ -1231,11 +1264,12 @@ function leaveRoom({ silent = false } = {}) {
   stopScreenShare();
   stopCamera();
 
-  // Solta tudo; o fechamento real espera 200ms para o aviso (BYE) chegar
   const oldPeer = peer; peer = null;
   const old = Array.from(peers.values());
   peers = new Map();
   activeScreenId = null;
+  expandedCamCard = null;
+  syncExpandedCamUI();
   old.forEach(e => {
     clearTimeout(e.probeTimer);
     removePeerCard(e);
@@ -1272,9 +1306,6 @@ function leaveRoom({ silent = false } = {}) {
   if (!silent) updateAuthUI();
 }
 
-// ---------------------------------------------------------------------------
-// ENTRAR NA SALA: senha, erros no formulário e confirmação
-// ---------------------------------------------------------------------------
 function isPinTrusted(room, pin, origin) {
   if (origin === 'create') return true;
   const dbInfo = getRoomsDatabase()[room];
@@ -1289,7 +1320,7 @@ function clearFormErrors() {
 }
 
 function showFormError(kind, msg, field) {
-  setLobbyTab(kind); // 'join' | 'create'
+  setLobbyTab(kind);
   const box = kind === 'create' ? createError : joinError;
   box.innerText = msg;
   box.classList.remove('hidden');
@@ -1360,7 +1391,6 @@ async function enterRoomUI(session) {
     [joinRoomName, joinRoomPin, createRoomName, createRoomPin].forEach(el => { el.value = ''; });
 
     createExclusive.checked = false;
-    // Ferramentas extras (sorteador) só aparecem na sala exclusiva
     document.querySelectorAll('.exclusive-only').forEach(el => el.classList.toggle('hidden', !currentRoomExclusive));
     document.getElementById('room-name-display').innerText = `🔒 Sala: ${currentRoomName}`;
     lobbyScreen.classList.add('hidden');
@@ -1369,18 +1399,17 @@ async function enterRoomUI(session) {
     applyMicButtonState();
     applySpeakerToAudioElements();
     updateRoomStatus();
+    refreshMainView();
     requestWakeLock();
   }
 
   await startMicrophone();
 }
 
-// Há quanto tempo estou dentro da sala (ms); -1 se ainda não entrei
 function myRoomAge() {
   return roomEntered ? Date.now() - roomEnteredAt : -1;
 }
 
-// A outra pessoa já estava na sala bem antes de mim? (margem de 1s; compara tempo de permanência, não relógios)
 function isOlderThanMe(theirAge) {
   return roomEntered && typeof theirAge === 'number' && theirAge >= 0 && theirAge > myRoomAge() + 1000;
 }
@@ -1393,7 +1422,6 @@ function wrongPinMessage() {
 
 const VERSION_MESSAGE = 'Esta sala usa outra versão do app. Atualize o app (ou recarregue a página do site) e tente de novo.';
 
-// Ainda dá para "voltar" ao formulário? (antes de entrar, ou logo depois de entrar sozinho)
 function canBounceFromRoom() {
   return !roomEntered || (verifiedPeers().length === 0 && Date.now() - roomEnteredAt < 15000);
 }
@@ -1402,13 +1430,10 @@ function failJoin(msg) {
   const origin = joinOrigin;
   const room = currentRoomName;
   leaveRoom({ silent: true });
-  updateAuthUI(); // garante o lobby visível (a pessoa pode já ter "entrado" sozinha)
+  updateAuthUI();
   showJoinError(origin, room, msg);
 }
 
-// ---------------------------------------------------------------------------
-// CRONÔMETRO DA CALL
-// ---------------------------------------------------------------------------
 function renderCallTimer() {
   const s = Math.floor((Date.now() - callStartedAt) / 1000);
   const hh = String(Math.floor(s / 3600)).padStart(2, '0');
@@ -1430,9 +1455,6 @@ function stopCallTimer() {
   callTimerEl.innerText = '⏱️ 00:00:00';
 }
 
-// ---------------------------------------------------------------------------
-// PERFIL, VOLUME E MICROFONE
-// ---------------------------------------------------------------------------
 function updateProfileUI() {
   const avatarLocal = document.getElementById('avatar-img-local');
   const nameLocal = document.getElementById('avatar-name-local');
@@ -1447,7 +1469,7 @@ function updateProfileUI() {
 
 remoteMicVolumeSlider.addEventListener('input', (e) => {
   const val = parseFloat(e.target.value);
-  masterVoiceVolume = val; // vale para a voz de todas as pessoas
+  masterVoiceVolume = val;
   peers.forEach(p => { if (p.audioEl) p.audioEl.volume = val; });
   micVolValueLabel.innerText = `${Math.round(val * 100)}%`;
 });
@@ -1467,13 +1489,11 @@ function getSilentAudioTrack() {
   return silentTrack;
 }
 
-// Sem microfone (ou antes dele ligar) vai uma faixa muda, para a chamada ainda receber o som dos outros
 function getMainCallStream() {
   const mic = micStream && micStream.getAudioTracks()[0];
   return new MediaStream([mic || getSilentAudioTrack()]);
 }
 
-// Coloca o microfone atual em todas as chamadas de voz abertas
 function syncMicToCalls() {
   const track = micStream && micStream.getAudioTracks()[0];
   if (!track) return;
@@ -1494,7 +1514,7 @@ async function openMicStream() {
     });
   } catch (err) {
     if (!micId) throw err;
-    setPref('app_mic_id', ''); // o microfone salvo sumiu: usa o padrão
+    setPref('app_mic_id', '');
     return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
   }
 }
@@ -1520,7 +1540,6 @@ function startMicrophone() {
   return micStartPromise;
 }
 
-// Troca de microfone no meio da call, sem derrubar a chamada
 async function switchMicrophone() {
   if (!micStream) return;
   try {
@@ -1550,24 +1569,17 @@ btnToggleMic.addEventListener('click', () => {
   applyMicButtonState();
 });
 
-// ===========================================================================
-// ÁUDIO SOMENTE DO APLICATIVO COMPARTILHADO (Electron + Windows)
-//
-// main.js captura o áudio do processo da janela escolhida (WASAPI process
-// loopback) e manda PCM cru pra cá. Aqui o PCM vira uma track de áudio que
-// entra no stream da transmissão no lugar do áudio do sistema inteiro.
-// ===========================================================================
 const PCM_WORKLET_CODE = `
 class PcmPlayer extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.ch = options.processorOptions.channels;
-    this.cap = Math.floor(sampleRate * 2);              // buffer circular de 2s
+    this.cap = Math.floor(sampleRate * 2);
     this.buf = new Float32Array(this.cap * this.ch);
     this.r = 0; this.w = 0; this.count = 0;
     this.playing = false;
-    this.prebuffer = Math.floor(sampleRate * 0.06);     // 60ms antes de tocar
-    this.maxLatency = Math.floor(sampleRate * 0.4);     // acima disso, corta o atraso
+    this.prebuffer = Math.floor(sampleRate * 0.06);
+    this.maxLatency = Math.floor(sampleRate * 0.4);
     this.keep = Math.floor(sampleRate * 0.12);
     this.port.onmessage = (e) => this.push(e.data);
   }
@@ -1612,7 +1624,7 @@ registerProcessor('pcm-player', PcmPlayer);
 let appAudioCtx = null;
 let appAudioNode = null;
 let appAudioFormat = null;
-let appAudioPending = null;       // sobra de bytes que não fecharam um frame
+let appAudioPending = null;
 let removeAppAudioListener = null;
 
 function pcmToFloat32(chunk, fmt) {
@@ -1643,7 +1655,6 @@ function pcmToFloat32(chunk, fmt) {
   return out;
 }
 
-// Retorna as tracks de áudio do app (ou [] se não for possível)
 async function startAppAudio(sourceId) {
   if (!window.electronAPI || !window.electronAPI.startAppAudio) return [];
 
@@ -1654,7 +1665,6 @@ async function startAppAudio(sourceId) {
 
   stopAppAudio();
 
-  // Registra o listener antes de iniciar para não perder os primeiros chunks
   removeAppAudioListener = window.electronAPI.onAppAudioChunk((chunk) => {
     if (!appAudioNode || !appAudioFormat) return;
     const floats = pcmToFloat32(chunk, appAudioFormat);
@@ -1707,10 +1717,6 @@ function stopAppAudio() {
   appAudioPending = null;
 }
 
-// ===========================================================================
-// TRANSMISSÃO DE TELA
-// ===========================================================================
-
 function stopScreenShare() {
   stopAppAudio();
   if (screenStream) {
@@ -1726,7 +1732,7 @@ function stopScreenShare() {
 function beginScreenShare(stream) {
   screenStream = stream;
   const vt = stream.getVideoTracks()[0];
-  try { vt.contentHint = 'motion'; } catch (e) {} // prioriza fluidez (jogos/vídeos)
+  try { vt.contentHint = 'motion'; } catch (e) {}
   vt.onended = stopScreenShare;
 
   const viewers = verifiedPeers().length;
@@ -1734,7 +1740,7 @@ function beginScreenShare(stream) {
     showToast(`Transmitindo para ${viewers} pessoas: a qualidade é ajustada para caber na sua internet.`);
   }
   refreshMainView();
-  sendScreenToAll(); // quem entrar depois também recebe
+  sendScreenToAll();
 }
 
 async function startScreenShare() {
@@ -1777,7 +1783,6 @@ async function startScreenShare() {
         card.addEventListener('click', async () => {
           screenPickerModal.classList.remove('active');
           try {
-            // Vídeo SEM áudio do sistema: o áudio vem só do app escolhido
             const videoStream = await navigator.mediaDevices.getUserMedia({
               audio: false,
               video: {
@@ -1813,7 +1818,6 @@ async function startScreenShare() {
       showToast('Erro ao carregar janelas.');
     }
   } else {
-    // Navegador comum (sem Electron): usa o seletor nativo
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: { width: { max: width }, height: { max: height }, frameRate: { max: fps } },
@@ -1829,9 +1833,6 @@ document.getElementById('btn-close-screen-picker').addEventListener('click', () 
 const btnCloseTop = document.getElementById('btn-close-screen-picker-top');
 if (btnCloseTop) btnCloseTop.addEventListener('click', () => screenPickerModal.classList.remove('active'));
 
-// ===========================================================================
-// CHAT (com bolinha de mensagem nova)
-// ===========================================================================
 btnOpenChat.addEventListener('click', (e) => {
   e.stopPropagation();
   chatDrawer.classList.toggle('open');
@@ -1858,7 +1859,6 @@ function appendChatMessage(author, text, fromRemote = false) {
   chatMessagesList.appendChild(row);
   chatMessagesList.scrollTop = chatMessagesList.scrollHeight;
 
-  // Mensagem do outro lado com o chat fechado: acende a bolinha no ícone 💬
   if (fromRemote && !chatDrawer.classList.contains('open')) {
     chatUnreadDot.classList.remove('hidden');
   }
@@ -1880,10 +1880,6 @@ chatInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') btnSendChat.click();
 });
 
-// ===========================================================================
-// CÂMERA
-// ===========================================================================
-// Modo espelhado: vale para você (na sua tela) e para quem assiste (que recebe o aviso para inverter a sua imagem)
 function getMirror() { return localStorage.getItem('app_cam_mirror') === '1'; }
 
 function applyMirror() {
@@ -1896,6 +1892,17 @@ function updateCamButton() {
   btnToggleCam.classList.toggle('btn-highlight', !!camStream);
   btnToggleCam.title = camStream ? 'Desligar câmera' : 'Ligar câmera';
 }
+
+if (btnExpandLocalCam) {
+  btnExpandLocalCam.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleExpandCam(boxLocal);
+  });
+}
+
+localCam.addEventListener('dblclick', () => {
+  if (camStream) toggleExpandCam(boxLocal);
+});
 
 async function startCamera() {
   if (camStream || !roomEntered) return;
@@ -1910,7 +1917,7 @@ async function startCamera() {
       });
     } catch (err) {
       if (!camId) throw err;
-      setPref('app_cam_id', ''); // a câmera salva sumiu: usa a padrão
+      setPref('app_cam_id', '');
       camStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: base });
     }
   } catch (err) {
@@ -1923,9 +1930,11 @@ async function startCamera() {
   localCam.srcObject = camStream;
   localCam.classList.remove('hidden');
   avatarLocalBox.classList.add('hidden');
+  if (btnExpandLocalCam) btnExpandLocalCam.classList.remove('hidden');
   camStream.getVideoTracks()[0].onended = stopCamera;
   updateCamButton();
   sendCamToAll();
+  refreshMainView();
   refreshDeviceLists();
 }
 
@@ -1937,10 +1946,16 @@ function stopCamera() {
   peers.forEach(e => {
     if (e.camOut) { safeClose(e.camOut); e.camOut = null; }
   });
+  if (expandedCamCard === boxLocal) {
+    expandedCamCard = null;
+    syncExpandedCamUI();
+  }
   localCam.srcObject = null;
   localCam.classList.add('hidden');
   avatarLocalBox.classList.remove('hidden');
+  if (btnExpandLocalCam) btnExpandLocalCam.classList.add('hidden');
   updateCamButton();
+  refreshMainView();
 }
 
 btnToggleCam.addEventListener('click', () => {
@@ -1948,9 +1963,6 @@ btnToggleCam.addEventListener('click', () => {
   else startCamera();
 });
 
-// ===========================================================================
-// DISPOSITIVOS: microfone, câmera e fone/caixa de som (headset)
-// ===========================================================================
 const SINK_SUPPORTED = 'setSinkId' in HTMLMediaElement.prototype;
 let deviceLabelsRequested = false;
 
@@ -1960,7 +1972,6 @@ function setPref(key, value) {
   else localStorage.removeItem(key);
 }
 
-// Escolhe a saída de áudio (fone) das duas fontes de som da outra pessoa
 function applySpeakerToElement(el) {
   if (!SINK_SUPPORTED) return;
   const id = getPref('app_speaker_id') || 'default';
@@ -1971,7 +1982,6 @@ function applySpeakerToElement(el) {
   });
 }
 
-// Aplica o fone escolhido na voz de cada pessoa e no som da transmissão
 function applySpeakerToAudioElements() {
   applySpeakerToElement(remoteScreenAudio);
   peers.forEach(e => { if (e.audioEl) applySpeakerToElement(e.audioEl); });
@@ -2003,7 +2013,6 @@ async function refreshDeviceLists() {
   }
 }
 
-// Os nomes dos aparelhos só aparecem depois de uma permissão de uso
 async function ensureDeviceLabels() {
   if (deviceLabelsRequested) return;
   deviceLabelsRequested = true;
@@ -2034,7 +2043,7 @@ async function openSettings() {
 mirrorCheck.addEventListener('change', () => {
   localStorage.setItem('app_cam_mirror', mirrorCheck.checked ? '1' : '0');
   applyMirror();
-  broadcast({ type: 'PROFILE_UPDATE', profile: myProfile }); // quem está na sala passa a ver já
+  broadcast({ type: 'PROFILE_UPDATE', profile: myProfile });
 });
 
 micSelect.addEventListener('change', () => {
@@ -2061,9 +2070,6 @@ if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
   });
 }
 
-// ===========================================================================
-// PERFIL: nome de exibição
-// ===========================================================================
 function openProfileModal() {
   document.getElementById('profile-name-input').value = myProfile.name || '';
   document.getElementById('profile-modal').classList.add('active');
@@ -2073,9 +2079,6 @@ function closeProfileModal() {
   document.getElementById('profile-modal').classList.remove('active');
 }
 
-// ===========================================================================
-// SORTEADOR (só na sala exclusiva): o resultado aparece para os dois
-// ===========================================================================
 function showRouletteResult(pick) {
   rouletteResult.innerText = `🎯 ${pick}`;
 }
@@ -2090,7 +2093,6 @@ function spinRoulette() {
 
 document.getElementById('btn-spin-roulette').addEventListener('click', spinRoulette);
 
-// Remove a antiga "sala exclusiva" com PIN fixo que vinha escrita no código
 function migrateOldSetup() {
   const db = getRoomsDatabase();
   if (db[OLD_EXCLUSIVE_ROOM] && db[OLD_EXCLUSIVE_ROOM].owner === 'Exclusiva') {
@@ -2104,14 +2106,10 @@ function migrateOldSetup() {
       if (cleaned.length !== list.length) localStorage.setItem(k, JSON.stringify(cleaned));
     } catch (e) {}
   });
-  localStorage.removeItem('app_vip_users');  // lista de VIPs não existe mais
-  localStorage.removeItem('app_users_db');   // senhas de conta não existem mais (só nome de usuário)
+  localStorage.removeItem('app_vip_users');
+  localStorage.removeItem('app_users_db');
 }
 
-// ===========================================================================
-// AVISOS SONOROS (alguém entrou / saiu da sala / começou a compartilhar a tela)
-// Os sons são gerados aqui mesmo (sem arquivos) e saem no fone escolhido
-// ===========================================================================
 let alertCtx = null;
 let alertSinkId = null;
 
@@ -2120,7 +2118,6 @@ async function playAlertSound(kind) {
     if (!alertCtx) alertCtx = new (window.AudioContext || window.webkitAudioContext)();
     const ctx = alertCtx;
 
-    // Segue o fone/caixa de som escolhido nas configurações
     const wanted = getPref('app_speaker_id');
     if (typeof ctx.setSinkId === 'function' && wanted !== alertSinkId) {
       alertSinkId = wanted;
@@ -2128,7 +2125,6 @@ async function playAlertSound(kind) {
     }
     if (ctx.state === 'suspended') await ctx.resume();
 
-    // entrada: dois toques subindo | saída: dois toques descendo | tela: três toques rápidos subindo
     const sounds = {
       join: { notes: [659.25, 880.0], step: 0.13 },
       leave: { notes: [783.99, 523.25], step: 0.14 },
@@ -2156,9 +2152,6 @@ async function playAlertSound(kind) {
   }
 }
 
-// ===========================================================================
-// TELA CHEIA
-// ===========================================================================
 const btnFullscreen = document.getElementById('btn-fullscreen');
 
 btnFullscreen.addEventListener('click', async () => {
@@ -2177,9 +2170,6 @@ document.addEventListener('fullscreenchange', () => {
   btnFullscreen.title = on ? 'Sair da tela cheia' : 'Tela cheia';
 });
 
-// ===========================================================================
-// ATUALIZAÇÃO AUTOMÁTICA (só no app instalado)
-// ===========================================================================
 if (window.electronAPI && window.electronAPI.onUpdateStatus) {
   window.electronAPI.onUpdateStatus((s) => {
     if (s.state === 'available') {
@@ -2206,21 +2196,16 @@ if (window.electronAPI && window.electronAPI.onUpdateStatus) {
   }
 }
 
-// ===========================================================================
-// NAVEGADOR E CELULAR (a mesma página funciona no PC e no celular)
-// ===========================================================================
 const IS_ELECTRON = !!(window.electronAPI && window.electronAPI.getSources);
 const CAN_SHARE_SCREEN = IS_ELECTRON || !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
 const CAN_FULLSCREEN = !!document.documentElement.requestFullscreen;
 
-// Celulares normalmente só assistem: sem botão de compartilhar tela nem de tela cheia
 if (!CAN_SHARE_SCREEN) document.getElementById('btn-screen').classList.add('hidden');
 if (!CAN_FULLSCREEN) btnFullscreen.classList.add('hidden');
 
 const audioUnlock = document.getElementById('audio-unlock');
 const btnAudioUnlock = document.getElementById('btn-audio-unlock');
 
-// iPhone e alguns Androids bloqueiam som que começa sozinho: se acontecer, pede um toque
 function tryPlay(el) {
   if (!el || !el.srcObject) return;
   const p = el.play();
@@ -2234,7 +2219,6 @@ btnAudioUnlock.addEventListener('click', () => {
   audioUnlock.classList.add('hidden');
 });
 
-// No primeiro toque na página, libera também o som dos avisos
 document.addEventListener('pointerdown', () => {
   try {
     if (!alertCtx) alertCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -2242,7 +2226,6 @@ document.addEventListener('pointerdown', () => {
   } catch (e) {}
 }, { once: true });
 
-// Mantém a tela do celular acesa enquanto você está numa sala
 let wakeLock = null;
 async function requestWakeLock() {
   if (!('wakeLock' in navigator) || wakeLock) return;
@@ -2258,14 +2241,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && inRoom && roomEntered) requestWakeLock();
 });
 
-// No celular o "beforeunload" nem sempre dispara; "pagehide" avisa que você saiu
 window.addEventListener('pagehide', () => {
   if (inRoom && roomEntered) broadcast({ type: 'BYE' });
 });
 
-// ---------------------------------------------------------------------------
-// MODAIS, GAVETAS E SAÍDA
-// ---------------------------------------------------------------------------
 document.getElementById('btn-open-settings').addEventListener('click', (e) => { e.stopPropagation(); openSettings(); });
 document.getElementById('btn-close-settings').addEventListener('click', () => document.getElementById('settings-modal').classList.remove('active'));
 document.getElementById('btn-open-profile').addEventListener('click', (e) => { e.stopPropagation(); openProfileModal(); });
@@ -2273,10 +2252,8 @@ document.getElementById('btn-close-profile').addEventListener('click', closeProf
 document.getElementById('btn-open-roulette').addEventListener('click', (e) => { e.stopPropagation(); document.getElementById('roulette-modal').classList.add('active'); });
 document.getElementById('btn-close-roulette').addEventListener('click', () => document.getElementById('roulette-modal').classList.remove('active'));
 
-// Desligar agora SAI da sala e volta ao lobby (sem recarregar o app)
 document.getElementById('btn-hangup').addEventListener('click', () => leaveRoom());
 
-// Fechar a janela: avisa o outro lado e libera o ID da sala o quanto antes
 window.addEventListener('beforeunload', () => {
   if (inRoom && roomEntered) broadcast({ type: 'BYE' });
   stopAppAudio();

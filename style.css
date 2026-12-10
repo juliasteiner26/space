@@ -64,7 +64,6 @@ body {
 
 .spacer, .sp { flex: 1; }
 
-/* ---------- LOBBY: lista de salas na lateral + formulário ---------- */
 .lobby-screen {
   position: fixed; top: 0; left: 0; right: 0; bottom: 0;
   z-index: 999999;
@@ -153,7 +152,6 @@ body {
 }
 .lobby-form-card .btn-primary { margin-top: 8px; }
 
-
 .btn-primary {
   background: var(--accent-color); color: #fff; border: none;
   padding: 10px; border-radius: 8px; font-weight: bold; cursor: pointer;
@@ -197,7 +195,6 @@ header#main-header {
   pointer-events: auto !important;
 }
 
-/* BOLINHA DE NOTIFICAÇÃO (chat e notas) */
 .badge-wrapper { position: relative; }
 .unread-dot {
   position: absolute; top: -3px; right: -3px;
@@ -232,6 +229,31 @@ header#main-header {
   max-height: calc(100vh - 150px); overflow-y: auto;
 }
 
+.cams-overlay.pip-mode {
+  position: fixed !important;
+  bottom: 84px !important;
+  right: 20px !important;
+  top: auto !important;
+  left: auto !important;
+  width: auto !important;
+  max-width: calc(100vw - 40px) !important;
+  max-height: 220px !important;
+  padding: 0 !important;
+  gap: 12px !important;
+  justify-content: flex-end !important;
+  align-items: flex-end !important;
+  flex-wrap: nowrap !important;
+  z-index: 500 !important;
+  pointer-events: none !important;
+}
+
+.cams-overlay.pip-mode .cam-box.streamer-card {
+  width: 220px !important;
+  height: 132px !important;
+  border-radius: 14px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85);
+}
+
 .cam-box.streamer-card {
   width: var(--cam-w, 520px) !important; height: var(--cam-h, 320px) !important;
   background: linear-gradient(145deg, #12141d 0%, #0d0e15 100%);
@@ -240,6 +262,55 @@ header#main-header {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
   position: relative; display: flex; align-items: center; justify-content: center;
   overflow: hidden; pointer-events: auto !important;
+}
+
+.btn-expand-cam {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 5;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(6px);
+  color: #fff;
+  font-size: 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto !important;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.btn-expand-cam:hover {
+  background: var(--accent-color);
+  transform: scale(1.06);
+}
+
+.cams-overlay.has-expanded .cam-box.streamer-card:not(.cam-expanded) {
+  display: none !important;
+}
+
+.cam-box.streamer-card.cam-expanded {
+  position: fixed !important;
+  top: 56px !important;
+  left: 16px !important;
+  right: 16px !important;
+  bottom: 84px !important;
+  width: auto !important;
+  height: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 18px !important;
+  z-index: 2500 !important;
+  background: #000 !important;
+  pointer-events: auto !important;
+}
+
+.cam-box.streamer-card.cam-expanded video {
+  object-fit: contain !important;
 }
 
 .avatar-placeholder {
@@ -324,7 +395,6 @@ header#main-header {
   white-space: nowrap;
 }
 
-/* CONTROLES DESLIZANTES DE VOLUME NO RODAPÉ */
 .volume-container {
   display: flex; align-items: center; gap: 8px;
   background: rgba(24, 26, 36, 0.85); padding: 4px 12px;
@@ -394,7 +464,6 @@ footer#main-footer {
 .btn-cancel { background: transparent; border: 1px solid #4e5058; color: #fff; }
 .hidden { display: none !important; }
 
-/* ---------- ERROS NOS FORMULÁRIOS ---------- */
 .form-error {
   color: #ff9a9c; font-size: 13px; line-height: 1.4;
   background: rgba(237, 66, 69, 0.12); border: 1px solid rgba(237, 66, 69, 0.45);
@@ -408,14 +477,12 @@ footer#main-footer {
 .btn-primary:disabled { opacity: 0.65; cursor: wait; }
 .my-rooms.busy { opacity: 0.6; pointer-events: none; }
 
-/* ---------- CÂMERA NOS CARTÕES ---------- */
 .cam-box video {
   position: absolute; top: 0; left: 0; width: 100%; height: 100%;
   object-fit: cover; z-index: 1; background: #000;
 }
-video.mirrored { transform: scaleX(-1); } /* câmera no modo espelhado */
+video.mirrored { transform: scaleX(-1); }
 
-/* ---------- MODAIS ---------- */
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .modal-divider { border: 0; border-top: 1px solid #282a36; margin: 16px 0 12px 0; }
 .modal-subtitle { font-size: 14px; color: #fff; margin-bottom: 10px; }
@@ -427,7 +494,6 @@ video.mirrored { transform: scaleX(-1); } /* câmera no modo espelhado */
 .check-row input { width: 16px; height: 16px; margin-top: 3px; accent-color: #e0559b; flex: none; }
 .check-row small { display: block; color: #9aa1b2; font-size: 12px; line-height: 1.4; margin-top: 2px; }
 
-/* ---------- VÁRIAS TRANSMISSÕES: botões para escolher qual assistir ---------- */
 .screen-switcher {
   position: absolute; top: 62px; left: 50%; transform: translateX(-50%);
   display: flex; gap: 8px; z-index: 9000; flex-wrap: wrap; justify-content: center;
@@ -438,7 +504,6 @@ video.mirrored { transform: scaleX(-1); } /* câmera no modo espelhado */
 }
 .switch-btn.active { background: var(--accent-color); border-color: var(--accent-color); color: #fff; font-weight: bold; }
 
-/* ---------- AVISO DE ATUALIZAÇÃO E VERSÃO (lobby) ---------- */
 .update-banner {
   display: flex; flex-direction: column; gap: 8px;
   background: rgba(88, 101, 242, 0.15); border: 1px solid var(--accent-color);
@@ -446,22 +511,18 @@ video.mirrored { transform: scaleX(-1); } /* câmera no modo espelhado */
 }
 .app-version { font-size: 11px; color: #9aa1b2; text-align: center; }
 
-/* ---------- AVISO "TOQUE PARA ATIVAR O SOM" (celular) ---------- */
 .audio-unlock {
   position: fixed; top: 84px; left: 50%; transform: translateX(-50%);
   z-index: 1000001;
 }
 .audio-unlock button { box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6); padding: 12px 18px; }
 
-/* ---------- ALTURA CERTA NO CELULAR (barra do navegador) ---------- */
 @supports (height: 100dvh) {
   body { height: 100dvh; }
   #stage, #main-stream { height: 100dvh; }
 }
 
-/* ---------- CELULAR / TELAS ESTREITAS ---------- */
 @media (max-width: 720px) {
-  /* lobby: lista de salas em cima, formulário embaixo */
   .lobby-screen { flex-direction: column; overflow-y: auto; }
   .lobby-side { width: 100%; flex: none; border-right: 0; border-bottom: 1px solid #282a36; padding: 16px; }
   .my-rooms { flex: none; max-height: 34vh; }
@@ -470,19 +531,37 @@ video.mirrored { transform: scaleX(-1); } /* câmera no modo espelhado */
   .lobby-main-head h1 { font-size: 20px; }
   .lobby-form-card { max-width: none; }
 
-  /* sala */
   header#main-header { height: auto; min-height: 48px; padding: 6px 10px; flex-wrap: wrap; gap: 6px; }
   .header-left, .header-right { gap: 6px; flex-wrap: wrap; }
   .room-info-badge { max-width: 56vw; font-size: 11px; padding: 4px 10px; }
   #room-name-display { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .btn-icon { width: 34px; height: 34px; }
 
-  .cams-overlay {
+  .cams-overlay:not(.pip-mode) {
     gap: 10px !important; padding: 70px 10px 150px !important;
     height: 100%; max-height: 100% !important; align-content: center !important;
   }
-  .cam-box.streamer-card { width: min(92vw, 440px) !important; height: min(24vh, 220px) !important; border-radius: 14px !important; }
-  .cams-overlay[data-dense="1"] .cam-box.streamer-card { width: calc(50% - 6px) !important; height: min(18vh, 160px) !important; }
+  .cams-overlay:not(.pip-mode) .cam-box.streamer-card { width: min(92vw, 440px) !important; height: min(24vh, 220px) !important; border-radius: 14px !important; }
+  .cams-overlay:not(.pip-mode)[data-dense="1"] .cam-box.streamer-card { width: calc(50% - 6px) !important; height: min(18vh, 160px) !important; }
+
+  .cams-overlay.pip-mode {
+    bottom: calc(74px + env(safe-area-inset-bottom)) !important;
+    right: 10px !important;
+    gap: 8px !important;
+  }
+  .cams-overlay.pip-mode .cam-box.streamer-card {
+    width: 130px !important;
+    height: 82px !important;
+    border-radius: 10px !important;
+  }
+
+  .cam-box.streamer-card.cam-expanded {
+    top: 64px !important;
+    left: 10px !important;
+    right: 10px !important;
+    bottom: calc(76px + env(safe-area-inset-bottom)) !important;
+  }
+
   .avatar-circle { width: 72px !important; height: 72px !important; }
   .avatar-name { font-size: 15px !important; }
   .avatar-status { display: none !important; }
@@ -492,7 +571,7 @@ video.mirrored { transform: scaleX(-1); } /* câmera no modo espelhado */
     flex-wrap: wrap; justify-content: center; border-radius: 26px; padding: 8px 10px; gap: 8px;
   }
   .dock-btn { width: 44px; height: 44px; }
-  .volume-container { display: none !important; } /* no celular o volume é o do aparelho */
+  .volume-container { display: none !important; }
   .call-timer-badge { font-size: 11px; white-space: nowrap; }
 
   .side-drawer { width: 100%; right: -100%; top: 0; height: 100dvh; }
@@ -500,18 +579,17 @@ video.mirrored { transform: scaleX(-1); } /* câmera no modo espelhado */
   .audio-unlock { top: 100px; }
 }
 
-/* celular deitado (pouca altura): cartões lado a lado e controles compactos */
 @media (max-height: 500px) {
   header#main-header { height: 44px; padding: 0 12px; }
   .btn-icon { width: 32px; height: 32px; }
-  .cams-overlay {
+  .cams-overlay:not(.pip-mode) {
     gap: 8px !important; padding: 52px 10px 70px !important;
     height: 100%; max-height: 100% !important; align-content: center !important;
   }
-  .cam-box.streamer-card { width: calc(25% - 8px) !important; min-width: 150px; height: 36vh !important; border-radius: 12px !important; }
-  .cams-overlay[data-dense="0"] .cam-box.streamer-card { width: calc(50% - 8px) !important; max-width: 320px; height: 46vh !important; }
+  .cams-overlay:not(.pip-mode) .cam-box.streamer-card { width: calc(25% - 8px) !important; min-width: 150px; height: 36vh !important; border-radius: 12px !important; }
+  .cams-overlay:not(.pip-mode)[data-dense="0"] .cam-box.streamer-card { width: calc(50% - 8px) !important; max-width: 320px; height: 46vh !important; }
   .avatar-circle { width: 56px !important; height: 56px !important; }
-  .avatar-name, .avatar-status { display: none !important; } /* o nome já aparece na etiqueta */
+  .avatar-name, .avatar-status { display: none !important; }
   footer#main-footer { bottom: 8px; padding: 5px 12px; gap: 8px; }
   .dock-btn { width: 38px; height: 38px; }
   .volume-container { display: none !important; }
@@ -520,7 +598,6 @@ video.mirrored { transform: scaleX(-1); } /* câmera no modo espelhado */
   .audio-unlock { top: 56px; }
 }
 
-/* ---------- SORTEADOR (sala exclusiva) ---------- */
 .modal-content textarea {
   width: 100%; background: #0b0e14; border: 1px solid #282a36; color: #fff;
   padding: 10px; border-radius: 8px; font-family: inherit; font-size: 13px;

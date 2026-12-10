@@ -5,20 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#080a0f">
   <title>Space⁷⁷⁷</title>
-  <link rel="stylesheet" href="style.css?v=28.0">
+  <link rel="stylesheet" href="style.css?v=29.0">
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
 
-  <!-- NOTIFICAÇÃO TOAST FLUTUANTE -->
   <div id="toast-notification" class="toast hidden"></div>
 
-  <!-- CELULAR: o navegador pode bloquear o som até alguém tocar na tela -->
   <div id="audio-unlock" class="audio-unlock hidden">
     <button id="btn-audio-unlock" class="btn-primary">🔊 Toque para ativar o som</button>
   </div>
 
-  <!-- TELA 1: ENTRAR COM NOME DE USUÁRIO -->
   <div id="auth-screen" class="lobby-backdrop">
     <div class="lobby-card">
       <div class="lobby-header">
@@ -36,7 +33,6 @@
     </div>
   </div>
 
-  <!-- TELA 2: LOBBY (lista de salas na lateral + um formulário por vez) -->
   <div id="lobby-screen" class="lobby-screen hidden">
 
     <aside class="lobby-side">
@@ -106,7 +102,6 @@
     </main>
   </div>
 
-  <!-- TELA 3: PALCO DA CHAMADA -->
   <header id="main-header">
     <div class="header-left">
       <div class="room-info-badge" id="room-info-badge">
@@ -129,7 +124,6 @@
   <main id="stage">
     <video id="main-stream" autoplay playsinline muted class="hidden"></video>
 
-    <!-- ÁUDIO DA TRANSMISSÃO DA OUTRA PESSOA -->
     <audio id="remote-screen-audio" autoplay playsinline></audio>
 
     <div id="screen-switcher" class="screen-switcher hidden"></div>
@@ -144,6 +138,7 @@
           <span class="avatar-status" id="avatar-status-local">Disponível</span>
         </div>
         <video id="local-cam" autoplay playsinline muted class="hidden"></video>
+        <button id="btn-expand-local-cam" class="btn-expand-cam hidden" title="Expandir câmera">⛶</button>
         <span class="cam-label" id="label-local">
           <span id="name-tag-local">Você</span>
           <span id="mute-indicator-local" class="mute-indicator">🔇</span>
@@ -165,14 +160,12 @@
     <button id="btn-toggle-cam" class="dock-btn">📷</button>
     <button id="btn-screen" class="dock-btn btn-highlight">🖥️</button>
 
-    <!-- CONTROLE DE VOLUME DA VOZ DAS OUTRAS PESSOAS -->
     <div class="volume-container" id="container-mic-volume">
       <span class="vol-icon" title="Volume da Voz">🎙️</span>
       <input type="range" id="remote-mic-volume" min="0" max="1" step="0.05" value="1">
       <span id="mic-vol-value">100%</span>
     </div>
 
-    <!-- CONTROLE DE VOLUME DA TRANSMISSÃO DA TELA -->
     <div class="volume-container hidden" id="container-screen-volume">
       <span class="vol-icon" title="Volume da Transmissão">🖥️</span>
       <input type="range" id="remote-screen-volume" min="0" max="1" step="0.05" value="1">
@@ -252,7 +245,6 @@
     </div>
   </div>
 
-  <!-- MODAL DE TRANSMISSÃO -->
   <div id="screen-picker-modal" class="modal-backdrop">
     <div class="modal-content" style="max-width: 780px; width: 92%; max-height: 85vh; display: flex; flex-direction: column;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 12px;">
@@ -287,6 +279,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=28.0"></script>
+  <script src="app.js?v=29.0"></script>
 </body>
 </html>

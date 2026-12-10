@@ -1,7 +1,7 @@
 {
   "name": "site-compartilhamento",
   "productName": "Space 777",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "App de chamada, transmissão de tela e utilidades",
   "main": "main.js",
   "scripts": {
@@ -54,7 +54,7 @@
       {
         "provider": "github",
         "owner": "juliasteiner26",
-        "repo": "nosso-cantinho",
+        "repo": "space",
         "releaseType": "release"
       }
     ]
